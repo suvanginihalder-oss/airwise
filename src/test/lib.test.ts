@@ -70,6 +70,20 @@ describe("timeWindow analysis (src/lib/timeWindow.ts)", () => {
     expect(result.bestOutdoorWindow.start).toBe("13:00");
     expect(result.worstWindow.start).toBe("06:00");
   });
+
+  it("falls back safely when hourly array has fewer than 3 entries", () => {
+    const result = analyzeTimeWindows([
+      {
+        time: "2026-11-21T06:00:00Z",
+        pm2_5: 350,
+        pm10: 450,
+        aqi: 420,
+        band: "Severe" as const,
+      },
+    ]);
+    expect(result.bestOutdoorWindow.start).toBe("13:00");
+    expect(result.worstWindow.start).toBe("06:00");
+  });
 });
 
 describe("baselineAdvice generator (src/lib/baselineAdvice.ts)", () => {
@@ -97,6 +111,11 @@ describe("emissions calculation (src/lib/emissions.ts)", () => {
   it("has valid constants for all commute modes", () => {
     expect(EMISSION_FACTORS_KG_CO2_PER_KM.bicycle).toBe(0);
     expect(EMISSION_FACTORS_KG_CO2_PER_KM.car_petrol_diesel).toBe(0.17);
+  });
+
+  it("handles non-finite distance and non-positive working days safely", () => {
+    const invalidImpact = calculateCommuteSwap("car_petrol_diesel", Number.NaN, 0);
+    expect(invalidImpact.monthlyCo2SavingsKg).toBe(0);
   });
 });
 
