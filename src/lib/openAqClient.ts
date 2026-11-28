@@ -1,4 +1,11 @@
 const MAX_STATION_AGE_MS = 24 * 60 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 8000;
+
+interface SensorParameter {
+  id?: number;
+  name?: string;
+  units?: string;
+}
 
 interface OpenAQLocation {
   id: number;
@@ -6,11 +13,7 @@ interface OpenAQLocation {
   datetimeLast?: { utc?: string } | null;
   sensors?: Array<{
     id: number;
-    parameter?: {
-      id?: number;
-      name?: string;
-      units?: string;
-    };
+    parameter?: SensorParameter;
   }>;
 }
 
@@ -18,12 +21,14 @@ interface OpenAQLocationsResponse {
   results?: OpenAQLocation[];
 }
 
+interface OpenAQLatestItem {
+  sensorsId: number;
+  value: number;
+  datetime?: { utc?: string };
+}
+
 interface OpenAQLatestResponse {
-  results?: Array<{
-    sensorsId: number;
-    value: number;
-    datetime?: { utc?: string };
-  }>;
+  results?: OpenAQLatestItem[];
 }
 
 export interface OpenAQStationReading {
@@ -36,6 +41,21 @@ export interface OpenAQStationReading {
   ozone?: number;
   carbon_monoxide?: number;
 }
+
+type OptionalPollutantField =
+  | "pm10"
+  | "nitrogen_dioxide"
+  | "sulphur_dioxide"
+  | "ozone"
+  | "carbon_monoxide";
+
+const POLLUTANT_FIELD_MAP: Record<string, OptionalPollutantField> = {
+  pm10: "pm10",
+  no2: "nitrogen_dioxide",
+  so2: "sulphur_dioxide",
+  o3: "ozone",
+  co: "carbon_monoxide",
+};
 
 export function round1(value: number | null | undefined): number {
   return value == null ? 0 : Math.round(value * 10) / 10;
@@ -65,6 +85,69 @@ export function isMicrogramsPerCubicMeter(units: string | undefined): boolean {
   );
 }
 
+function hasPm10Sensor(station: OpenAQLocation): boolean {
+  return Boolean(
+    station.sensors?.some(
+      (s) => s.parameter?.name?.toLowerCase() === "pm10" || s.parameter?.id === 1,
+    ),
+  );
+}
+
+function compareStations(a: OpenAQLocation, b: OpenAQLocation): number {
+  const pm10Diff = Number(hasPm10Sensor(b)) - Number(hasPm10Sensor(a));
+  if (pm10Diff !== 0) return pm10Diff;
+  return parseUtcMs(b.datetimeLast?.utc) - parseUtcMs(a.datetimeLast?.utc);
+}
+
+function extractStationReading(
+  station: OpenAQLocation,
+  items: OpenAQLatestItem[],
+): OpenAQStationReading | null {
+  const sensorMap = new Map(
+    (station.sensors ?? []).map((s) => [s.id, s.parameter]),
+  );
+
+  let pm25: number | undefined;
+  let latestTimestamp: string | undefined;
+  const extras: Partial<Record<OptionalPollutantField, number>> = {};
+
+  for (const item of items) {
+    if (!Number.isFinite(item.value) || item.value < 0) continue;
+    if (
+      item.datetime?.utc &&
+      !isRecentUtc(item.datetime.utc, MAX_STATION_AGE_MS)
+    ) {
+      continue;
+    }
+
+    const param = sensorMap.get(item.sensorsId);
+    if (!isMicrogramsPerCubicMeter(param?.units)) continue;
+
+    const rawName = param?.name?.toLowerCase().replace(/\./g, "") ?? "";
+    if (rawName === "pm25" || param?.id === 2) {
+      pm25 = round1(item.value);
+      latestTimestamp = item.datetime?.utc || latestTimestamp;
+      continue;
+    }
+
+    const field =
+      param?.id === 1 ? "pm10" : POLLUTANT_FIELD_MAP[rawName];
+    if (field) {
+      extras[field] = round1(item.value);
+    }
+  }
+
+  if (pm25 == null) return null;
+
+  return {
+    stationName: station.name,
+    timestamp:
+      latestTimestamp || station.datetimeLast?.utc || new Date().toISOString(),
+    pm2_5: pm25,
+    ...extras,
+  };
+}
+
 export async function fetchOpenAQCurrent(
   latitude: number,
   longitude: number,
@@ -77,7 +160,7 @@ export async function fetchOpenAQCurrent(
 
   const locRes = await fetch(locUrl, {
     headers,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!locRes.ok) {
     console.warn(`OpenAQ locations error: ${locRes.status}`);
@@ -85,95 +168,25 @@ export async function fetchOpenAQCurrent(
   }
 
   const locJson = (await locRes.json()) as OpenAQLocationsResponse;
-  const freshStations = (locJson.results ?? []).filter((loc) =>
-    isRecentUtc(loc.datetimeLast?.utc, MAX_STATION_AGE_MS),
-  );
+  const freshStations = (locJson.results ?? [])
+    .filter((loc) => isRecentUtc(loc.datetimeLast?.utc, MAX_STATION_AGE_MS))
+    .sort(compareStations);
+
   if (freshStations.length === 0) {
     return { reading: null, status: "openaq-no-fresh-stations" };
   }
 
-  freshStations.sort((a, b) => {
-    const aHasPm10 = a.sensors?.some(
-      (s) => s.parameter?.name?.toLowerCase() === "pm10" || s.parameter?.id === 1,
-    )
-      ? 1
-      : 0;
-    const bHasPm10 = b.sensors?.some(
-      (s) => s.parameter?.name?.toLowerCase() === "pm10" || s.parameter?.id === 1,
-    )
-      ? 1
-      : 0;
-    if (bHasPm10 !== aHasPm10) return bHasPm10 - aHasPm10;
-    return parseUtcMs(b.datetimeLast?.utc) - parseUtcMs(a.datetimeLast?.utc);
-  });
-
   for (const station of freshStations.slice(0, 5)) {
-    const sensorMap = new Map(
-      (station.sensors ?? []).map((s) => [s.id, s.parameter]),
-    );
-
     const latestRes = await fetch(
       `https://api.openaq.org/v3/locations/${station.id}/latest`,
-      { headers, signal: AbortSignal.timeout(8000) },
+      { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
     );
     if (!latestRes.ok) continue;
 
     const latestJson = (await latestRes.json()) as OpenAQLatestResponse;
-    let pm25: number | undefined;
-    let pm10: number | undefined;
-    let no2: number | undefined;
-    let so2: number | undefined;
-    let o3: number | undefined;
-    let co: number | undefined;
-    let latestTimestamp: string | undefined;
-
-    for (const item of latestJson.results ?? []) {
-      if (!Number.isFinite(item.value) || item.value < 0) continue;
-      if (
-        item.datetime?.utc &&
-        !isRecentUtc(item.datetime.utc, MAX_STATION_AGE_MS)
-      ) {
-        continue;
-      }
-
-      const param = sensorMap.get(item.sensorsId);
-      const rawName = param?.name?.toLowerCase().replace(/\./g, "");
-      const paramId = param?.id;
-      if (!isMicrogramsPerCubicMeter(param?.units)) continue;
-
-      if (rawName === "pm25" || paramId === 2) {
-        pm25 = round1(item.value);
-        latestTimestamp = item.datetime?.utc || latestTimestamp;
-      } else if (rawName === "pm10" || paramId === 1) {
-        pm10 = round1(item.value);
-      } else if (rawName === "no2") {
-        no2 = round1(item.value);
-      } else if (rawName === "so2") {
-        so2 = round1(item.value);
-      } else if (rawName === "o3") {
-        o3 = round1(item.value);
-      } else if (rawName === "co") {
-        co = round1(item.value);
-      }
-    }
-
-    if (pm25 != null) {
-      return {
-        reading: {
-          stationName: station.name,
-          timestamp:
-            latestTimestamp ||
-            station.datetimeLast?.utc ||
-            new Date().toISOString(),
-          pm2_5: pm25,
-          pm10,
-          nitrogen_dioxide: no2,
-          sulphur_dioxide: so2,
-          ozone: o3,
-          carbon_monoxide: co,
-        },
-        status: `openaq:${station.name}`,
-      };
+    const reading = extractStationReading(station, latestJson.results ?? []);
+    if (reading) {
+      return { reading, status: `openaq:${station.name}` };
     }
   }
 
