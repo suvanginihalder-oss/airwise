@@ -36,6 +36,15 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
     Record<string, boolean>
   >(() => loadCheckedTasks(todayKey));
   const [copied, setCopied] = React.useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const toggleTask = (taskName: string) => {
     const updated = { ...checkedTasks, [taskName]: !checkedTasks[taskName] };
@@ -43,11 +52,18 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
     saveCheckedTasks(todayKey, updated);
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const url = encodeProfileShareUrl(profile);
-    navigator.clipboard.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 3000);
+    try {
+      await navigator.clipboard?.writeText(url);
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 3000);
+    } catch {
+      setCopied(false);
+    }
   };
 
   const handlePrint = () => {
@@ -68,7 +84,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
 
   return (
     <div className="space-y-6 mt-6">
-      {/* Plan Header */}
       <div className="bg-gradient-to-r from-emerald-800 to-teal-900 text-white rounded-2xl p-6 sm:p-8 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -94,6 +109,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
             <button
+              type="button"
               onClick={handleShare}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-xs font-bold text-white transition-colors focus:ring-2 focus:ring-white focus:outline-none"
               aria-label="Share read-only link for this profile"
@@ -102,6 +118,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
               <span>{copied ? "Link Copied!" : "Share Plan"}</span>
             </button>
             <button
+              type="button"
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 text-xs font-bold text-white transition-colors focus:ring-2 focus:ring-white focus:outline-none"
               aria-label="Print or save as PDF"
@@ -110,6 +127,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
               <span>Print / PDF</span>
             </button>
             <button
+              type="button"
               onClick={onRegenerate}
               disabled={isLoading}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-bold transition-colors disabled:opacity-60 focus:ring-2 focus:ring-emerald-300 focus:outline-none"
@@ -132,7 +150,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </div>
       </div>
 
-      {/* Household Risk by Member Category */}
       {plan.memberRisks && plan.memberRisks.length > 0 && (
         <section
           aria-labelledby="member-risks-heading"
@@ -149,9 +166,9 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
             Vulnerability Breakdown by Household Member
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {plan.memberRisks.map((mr, i) => (
+            {plan.memberRisks.map((mr) => (
               <div
-                key={i}
+                key={mr.category}
                 className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between"
               >
                 <div>
@@ -181,7 +198,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </section>
       )}
 
-      {/* Low-Emission Action Routine (Tickable Tasks) */}
       <section
         aria-labelledby="routine-heading"
         className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm"
@@ -192,7 +208,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
             className="text-base font-bold text-slate-800 flex items-center gap-2"
           >
             <FileText className="w-5 h-5 text-emerald-600" aria-hidden="true" />
-            Today's Low-Emission Routine (Interactive Checklist)
+            Today&apos;s Low-Emission Routine (Interactive Checklist)
           </h3>
           <span className="text-xs text-slate-500 font-mono">
             {Object.values(checkedTasks).filter(Boolean).length} completed
@@ -200,19 +216,20 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {routineCategories.map((cat, cIdx) => (
-            <div key={cIdx} className="space-y-3">
+          {routineCategories.map((cat) => (
+            <div key={cat.label} className="space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-2">
                 {cat.label}
               </h4>
               <div className="space-y-2">
                 {cat.items.map((item, iIdx) => {
                   const taskKey = `${cat.label}_${iIdx}`;
-                  const isChecked = !!checkedTasks[taskKey];
+                  const isChecked = Boolean(checkedTasks[taskKey]);
                   return (
                     <button
-                      key={iIdx}
+                      key={taskKey}
                       type="button"
+                      aria-pressed={isChecked}
                       onClick={() => toggleTask(taskKey)}
                       className={`w-full text-left p-3 rounded-xl border text-xs flex items-start gap-2.5 transition-colors focus:ring-2 focus:ring-emerald-500 focus:outline-none ${
                         isChecked
@@ -241,7 +258,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </div>
       </section>
 
-      {/* Indoor Air Hacks */}
       <section
         aria-labelledby="indoor-hacks-heading"
         className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm"
@@ -251,12 +267,12 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
           className="text-base font-bold text-slate-800 flex items-center gap-2 mb-4"
         >
           <Lightbulb className="w-5 h-5 text-amber-500" aria-hidden="true" />
-          Practical Indoor Air Hacks & Science Facts
+          Practical Indoor Air Hacks &amp; Science Facts
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {plan.indoorAirHacks.map((hack, hIdx) => (
+          {plan.indoorAirHacks.map((hack) => (
             <div
-              key={hIdx}
+              key={`${hack.category}-${hack.title}`}
               className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between"
             >
               <div>
@@ -270,7 +286,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
                   {hack.description}
                 </p>
               </div>
-              <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 Category: {hack.category}
               </div>
             </div>
@@ -278,7 +294,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </div>
       </section>
 
-      {/* Sustainable Commute Swap */}
       {plan.sustainableCommuteSwap && (
         <section
           aria-labelledby="commute-swap-heading"
@@ -310,7 +325,7 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
               <div className="text-2xl font-black text-emerald-700 mt-0.5">
                 ~{plan.sustainableCommuteSwap.monthlyCo2SavedKg} kg
               </div>
-              <div className="text-[10px] text-slate-400">
+              <div className="text-[10px] text-slate-500">
                 per month (modelled estimate)
               </div>
             </div>
@@ -318,7 +333,6 @@ export const MyPlanView: React.FC<MyPlanViewProps> = ({
         </section>
       )}
 
-      {/* Why This Matters Explainer */}
       <div className="p-4 rounded-xl bg-slate-100 text-slate-700 text-xs border border-slate-200 leading-relaxed">
         <strong>Why this matters:</strong> {plan.whyThisMatters}
       </div>
