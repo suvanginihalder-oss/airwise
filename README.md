@@ -4,11 +4,12 @@
 Built for PromptWars Virtual Challenge 06: *"Help families beat severe winter smog with personalized low-emission routines and indoor air hacks."*
 
 🌐 **Live app:** https://airwise-rho.vercel.app
-🎥 **Demo video:** [PASTE YOUTUBE LINK]
-🔗 **LinkedIn post:** [PASTE LINKEDIN POST LINK]
+🎥 **Demo video:** https://youtu.be/T8PoRQwf6YU
+🔗 **LinkedIn post:** https://lnkd.in/p/dVgdxcKd
 💻 **Source code:** https://github.com/suvanginihalder-oss/airwise
 
-![AirWise dashboard](./docs/dashboard.png)
+<img width="1566" height="861" alt="image" src="https://github.com/user-attachments/assets/e59a8376-3025-4866-bf3e-b9d6dc1d3818" />
+
 
 ---
 
