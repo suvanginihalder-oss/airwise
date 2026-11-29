@@ -195,21 +195,35 @@ function devApiPlugin(): Plugin {
               carbon_monoxide: Math.round(Number(cur.carbon_monoxide ?? 0)),
             };
 
-            const pm25Sub = Math.min(500, Math.round((curP.pm2_5 / 30) * 50));
-            const pm10Sub = Math.min(500, Math.round((curP.pm10 / 50) * 50));
+            // ── CPCB NAQI 2014 breakpoint interpolation (matches src/lib/aqi.ts) ──
+            const PM25_BP: number[][] = [
+              [0, 30, 0, 50], [31, 60, 51, 100], [61, 90, 101, 200],
+              [91, 120, 201, 300], [121, 250, 301, 400], [251, 500, 401, 500],
+            ];
+            const PM10_BP: number[][] = [
+              [0, 50, 0, 50], [51, 100, 51, 100], [101, 250, 101, 200],
+              [251, 350, 201, 300], [351, 430, 301, 400], [431, 600, 401, 500],
+            ];
+            function subIdx(c: number, bps: number[][]): number {
+              if (c <= 0) return 0;
+              for (const bp of bps) {
+                if (c <= bp[1]) return Math.round(Math.min(500, ((bp[3] - bp[2]) / (bp[1] - bp[0])) * (c - bp[0]) + bp[2]));
+              }
+              return 500;
+            }
+            function bandOf(a: number): string {
+              if (a <= 50) return "Good";
+              if (a <= 100) return "Satisfactory";
+              if (a <= 200) return "Moderate";
+              if (a <= 300) return "Poor";
+              if (a <= 400) return "Very Poor";
+              return "Severe";
+            }
+
+            const pm25Sub = subIdx(curP.pm2_5, PM25_BP);
+            const pm10Sub = subIdx(curP.pm10, PM10_BP);
             const aqiVal = Math.max(pm25Sub, pm10Sub);
-            const bandVal =
-              aqiVal <= 50
-                ? "Good"
-                : aqiVal <= 100
-                  ? "Satisfactory"
-                  : aqiVal <= 200
-                    ? "Moderate"
-                    : aqiVal <= 300
-                      ? "Poor"
-                      : aqiVal <= 400
-                        ? "Very Poor"
-                        : "Severe";
+            const bandVal = bandOf(aqiVal);
 
             const hourly = (aqRes.hourly ?? {}) as {
               time?: string[];
@@ -219,15 +233,13 @@ function devApiPlugin(): Plugin {
             const hourlyItems = (hourly.time || []).map((t, i) => {
               const p25 = Math.round(hourly.pm2_5?.[i] ?? 0);
               const p10 = Math.round(hourly.pm10?.[i] ?? 0);
+              const hAqi = Math.max(subIdx(p25, PM25_BP), subIdx(p10, PM10_BP));
               return {
                 time: t,
                 pm2_5: p25,
                 pm10: p10,
-                aqi: Math.max(
-                  Math.min(500, Math.round((p25 / 30) * 50)),
-                  Math.min(500, Math.round((p10 / 50) * 50)),
-                ),
-                band: bandVal,
+                aqi: hAqi,
+                band: bandOf(hAqi),
               };
             });
 

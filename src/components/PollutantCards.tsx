@@ -57,11 +57,11 @@ export const PollutantCards: React.FC<PollutantCardsProps> = ({
         Key Atmospheric Pollutants Breakdown
       </h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {cards.map((c, i) => {
+        {cards.map((c) => {
           const Icon = c.icon;
           return (
             <div
-              key={i}
+              key={c.name}
               className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between"
             >
               <div>

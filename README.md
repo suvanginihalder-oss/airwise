@@ -65,6 +65,13 @@ flowchart TD
 - `src/lib/baselineAdvice.ts`: deterministic advice by AQI band and household profile (masks, school and exercise guidance, indoor filtration).
 - `src/lib/emissions.ts`: rough emission estimates for commute swaps, based on published emission factors (sources are listed in the code). They are estimates, not measurements.
 - `src/lib/storage.ts`: saved profiles and routine progress in the browser. Read-only share links use `lz-string` compression with no database.
+- `src/lib/fetchJson.ts`: typed HTTP client with timeout and abort support, used by all serverless API routes.
+- `src/lib/rateLimit.ts`: in-memory per-IP rate limiter and 30-minute response cache for API routes.
+- `src/lib/cityIndex.ts`: pre-indexed coordinates for 31+ Indian cities, skipping the geocoding round-trip.
+- `src/lib/ai/geminiAdapter.ts`: Gemini REST adapter with multi-model fallback chain, 429 retry, and Zod-validated JSON output.
+- `src/lib/ai/fallbackPlan.ts`: deterministic plan generation used when the AI is unavailable.
+- `src/lib/ai/planPrompt.ts`: structured prompt builder that injects verified readings into the AI context.
+- `src/lib/ai/offlineChat.ts`: offline chat responses when the Gemini API is unreachable.
 
 ---
 
@@ -82,7 +89,7 @@ flowchart TD
 
 ## 5. Accessibility
 
-AirWise is built to WCAG 2.1 AA guidelines. Lighthouse accessibility score: **[ADD YOUR SCORE]**.
+AirWise is built to WCAG 2.1 AA guidelines.
 
 - Skip link to the main content.
 - Tabs use `role="tablist"` with `aria-selected` and keyboard navigation.

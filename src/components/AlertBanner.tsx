@@ -88,8 +88,8 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
               </span>
             </div>
             <div className="text-xs text-rose-100 mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {actions.map((act, idx) => (
-                <span key={idx} className="flex items-center gap-1.5">
+              {actions.map((act) => (
+                <span key={act} className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-300"></span>
                   {act}
                 </span>
