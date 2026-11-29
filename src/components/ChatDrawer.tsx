@@ -16,6 +16,13 @@ interface ChatApiResponse {
   isFallback?: boolean;
 }
 
+const SUGGESTED_QUESTIONS: readonly string[] = [
+  "Should my children attend morning sports in this air?",
+  "How do I build a cheap DIY HEPA fan filter at home?",
+  "Do indoor houseplants actually filter PM2.5 smog?",
+  "When is the safest 2-hour window today to open windows?",
+];
+
 function isChatApiResponse(value: unknown): value is ChatApiResponse {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -59,13 +66,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
   const [input, setInput] = React.useState<string>("");
   const [loading, setLoading] = React.useState<boolean>(false);
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
-
-  const suggestedQuestions: readonly string[] = [
-    "Should my children attend morning sports in this air?",
-    "How do I build a cheap DIY HEPA fan filter at home?",
-    "Do indoor houseplants actually filter PM2.5 smog?",
-    "When is the safest 2-hour window today to open windows?",
-  ];
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
 
   const handleSend = async (questionText?: string): Promise<void> => {
     const trimmed = (questionText ?? input).trim();
@@ -145,13 +146,19 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
   }, [messages, loading, isOpen]);
 
   React.useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && isOpen) {
+      if (e.key === "Escape") {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocusRef.current?.focus();
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -161,10 +168,10 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="chat-title"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-slate-900/40 backdrop-blur-sm"
     >
       <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col justify-between">
-        {/* Header */}
         <div className="p-4 bg-emerald-800 text-white flex items-center justify-between border-b border-emerald-900">
           <div className="flex items-center gap-2">
             <Bot className="w-5 h-5 text-emerald-300" aria-hidden="true" />
@@ -178,6 +185,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1 rounded hover:bg-emerald-700 text-white focus:ring-2 focus:ring-white focus:outline-none"
             aria-label="Close chat drawer"
@@ -186,8 +194,10 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
           </button>
         </div>
 
-        {/* Message History */}
-        <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-50">
+        <div
+          aria-live="polite"
+          className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-50"
+        >
           {messages.map((m) => (
             <div
               key={m.id}
@@ -199,6 +209,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
                     ? "bg-emerald-600 text-white"
                     : "bg-slate-200 text-slate-800"
                 }`}
+                aria-hidden="true"
               >
                 {m.sender === "user" ? (
                   <User className="w-3.5 h-3.5" />
@@ -221,7 +232,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
                 <div>{formatMessageContent(m.content, m.isFallback)}</div>
                 <div
                   className={`text-[9px] mt-1 font-mono ${
-                    m.sender === "user" ? "text-emerald-200" : "text-slate-400"
+                    m.sender === "user" ? "text-emerald-200" : "text-slate-500"
                   }`}
                 >
                   {m.timestamp}
@@ -231,23 +242,23 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
           ))}
 
           {loading && (
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <Bot className="w-4 h-4 animate-spin" />
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Bot className="w-4 h-4 animate-spin" aria-hidden="true" />
               <span>AirWise is thinking...</span>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Suggested Prompts */}
         <div className="p-3 bg-white border-t border-slate-100">
-          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1.5 flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-amber-500" /> Suggested Prompts
+          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1.5 flex items-center gap-1">
+            <Sparkles className="w-3 h-3 text-amber-500" aria-hidden="true" />{" "}
+            Suggested Prompts
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {suggestedQuestions.map((q, idx) => (
+            {SUGGESTED_QUESTIONS.map((q) => (
               <button
-                key={idx}
+                key={q}
                 type="button"
                 disabled={loading}
                 onClick={() => {
@@ -261,7 +272,6 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
           </div>
         </div>
 
-        {/* Chat Input */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -284,7 +294,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             className="p-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors focus:ring-2 focus:ring-emerald-400 focus:outline-none"
             aria-label="Send message"
           >
-            <Send className="w-4 h-4" />
+            <Send className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
       </div>

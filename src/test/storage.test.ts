@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LZString from "lz-string";
 import {
   addSavedCity,
   decodeProfileShareUrl,
+  encodeProfileShareUrl,
   getSavedCities,
   loadCheckedTasks,
   loadHouseholdProfile,
@@ -14,7 +15,11 @@ import { DEFAULT_DELHI_PROFILE } from "../types/index.js";
 describe("storage (src/lib/storage.ts)", () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("loads default profile when storage is empty, corrupt, or schema-invalid", () => {
@@ -42,11 +47,20 @@ describe("storage (src/lib/storage.ts)", () => {
     expect(saveHouseholdProfile(custom)).toBe(false);
   });
 
-  it("deduplicates saved cities case-insensitively and caps list at 8 items", () => {
+  it("handles saved cities defaults, corrupt JSON, empty names, deduplication, and cap at 8", () => {
     expect(getSavedCities()).toEqual(["Delhi", "Mumbai", "Kolkata", "Bengaluru"]);
 
+    localStorage.setItem("airwise_saved_cities", "{broken-json");
+    expect(getSavedCities()).toEqual(["Delhi", "Mumbai", "Kolkata", "Bengaluru"]);
+
+    addSavedCity("");
     addSavedCity("  delhi ");
     expect(getSavedCities()).toHaveLength(4);
+
+    vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+      throw new Error("QuotaExceededError");
+    });
+    addSavedCity("Nagpur");
 
     ["Pune", "Jaipur", "Lucknow", "Patna", "Chennai", "Kochi"].forEach(addSavedCity);
     const cities = getSavedCities();
@@ -54,8 +68,11 @@ describe("storage (src/lib/storage.ts)", () => {
     expect(cities[0]).toBe("Kochi");
   });
 
-  it("returns null when share URL parameter is corrupt or fails schema validation", () => {
+  it("returns null when share URL parameter is corrupt, invalid JSON, or fails schema", () => {
     expect(decodeProfileShareUrl("invalid-compressed-data")).toBeNull();
+
+    const badJsonShare = LZString.compressToEncodedURIComponent("{broken-json");
+    expect(decodeProfileShareUrl(badJsonShare)).toBeNull();
 
     const invalidProfile = LZString.compressToEncodedURIComponent(
       JSON.stringify({ city: 123 }),
@@ -63,7 +80,7 @@ describe("storage (src/lib/storage.ts)", () => {
     expect(decodeProfileShareUrl(invalidProfile)).toBeNull();
   });
 
-  it("loads and saves checked routine tasks by dateKey", () => {
+  it("loads, saves, and handles storage failures for checked routine tasks", () => {
     expect(loadCheckedTasks("2026-11-24")).toEqual({});
 
     saveCheckedTasks("2026-11-24", { morning_0: true, evening_1: false });
@@ -72,7 +89,24 @@ describe("storage (src/lib/storage.ts)", () => {
       evening_1: false,
     });
 
+    vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+      throw new Error("QuotaExceededError");
+    });
+    saveCheckedTasks("2026-11-24", { morning_0: false });
+
     localStorage.setItem("airwise_checked_tasks_2026-11-24", "{broken");
     expect(loadCheckedTasks("2026-11-24")).toEqual({});
+  });
+
+  it("handles SSR environments safely when window is undefined", () => {
+    vi.stubGlobal("window", undefined);
+
+    expect(loadHouseholdProfile()).toEqual(DEFAULT_DELHI_PROFILE);
+    expect(saveHouseholdProfile(DEFAULT_DELHI_PROFILE)).toBe(false);
+    expect(getSavedCities()).toEqual(["Delhi", "Mumbai", "Kolkata", "Bengaluru"]);
+    addSavedCity("Pune");
+    expect(encodeProfileShareUrl(DEFAULT_DELHI_PROFILE)).toMatch(/^\?share=/);
+    expect(loadCheckedTasks("2026-11-24")).toEqual({});
+    saveCheckedTasks("2026-11-24", { morning_0: true });
   });
 });
